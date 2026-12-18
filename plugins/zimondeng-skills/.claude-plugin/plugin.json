@@ -1,8 +1,8 @@
 {
   "name": "zimondeng-skills",
-  "version": "0.1.0",
-  "description": "Initialize, update, and audit project-specific engineering conventions extracted from the repository's real code and docs.",
+  "version": "0.2.0",
+  "description": "Engineering workflow skills for project specs extraction and multi-agent rules/skills auditing (setup-project-specs, agents-doctor).",
   "author": {
-    "name": "z1m0n"
+    "name": "zimondeng"
   }
 }

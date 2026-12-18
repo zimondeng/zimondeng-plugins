@@ -1,0 +1,5 @@
+interface:
+  display_name: "Agents Doctor"
+  short_description: "Audit and tidy multi-agent rules and skills"
+policy:
+  allow_implicit_invocation: false

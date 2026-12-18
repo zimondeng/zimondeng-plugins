@@ -1,0 +1,38 @@
+{
+  "name": "zimondeng-skills",
+  "version": "0.2.0",
+  "description": "Engineering workflow skills for project specs extraction and multi-agent rules/skills auditing (setup-project-specs, agents-doctor).",
+  "author": {
+    "name": "zimondeng",
+    "url": "https://github.com/zimondeng"
+  },
+  "homepage": "https://github.com/zimondeng/zimondeng-plugins",
+  "repository": "https://github.com/zimondeng/zimondeng-plugins",
+  "license": "MIT",
+  "keywords": [
+    "skills",
+    "specs",
+    "agents-doctor",
+    "audit",
+    "workflow"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Zimondeng Skills",
+    "shortDescription": "Project specs and multi-agent environment doctor",
+    "longDescription": "Reusable engineering skills for extracting repository-specific conventions (setup-project-specs) and auditing, syncing, and safely archiving multi-agent rules and skills (agents-doctor).",
+    "developerName": "zimondeng",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/zimondeng/zimondeng-plugins",
+    "defaultPrompt": [
+      "Use setup-project-specs to initialize or audit project engineering conventions.",
+      "Use agents-doctor to audit and sync global AGENTS.md rules across installed coding agents.",
+      "Use agents-doctor to audit skill usage frequency and safely archive unused skills."
+    ]
+  }
+}

@@ -1,4 +1,4 @@
-// Repo constraints. Official results come only from `claude plugin validate`.
+// Repo constraints. Official results come only from `claude plugin validate` / `codex plugin`.
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +19,7 @@ function insideRepo(repoRoot, target) {
 
 // shortcut: folded and literal scalars only, upgrade when a skill needs nested maps
 function parseFrontmatter(text) {
-  const normalized = text.replace(/^﻿/, '');
+  const normalized = text.replace(/^\uFEFF/, '');
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(normalized);
   if (!match) throw new Error('SKILL.md must start with a closed --- frontmatter block');
   const fields = {};
@@ -69,6 +69,53 @@ function checkSkill(skillFile) {
   else if (!kebab.test(fields.name)) fail(`${label}: name must be kebab-case`);
 }
 
+function checkCompanionManifests(pluginDir, claudeManifest) {
+  const label = path.relative(root, pluginDir);
+
+  const codexPath = path.join(pluginDir, '.codex-plugin', 'plugin.json');
+  if (existsSync(codexPath)) {
+    const codex = readJson(codexPath);
+    if (codex) {
+      if (codex.name !== claudeManifest.name) {
+        fail(`${label}: .codex-plugin/plugin.json name "${codex.name}" must match "${claudeManifest.name}"`);
+      }
+      if (codex.version !== claudeManifest.version) {
+        fail(`${label}: .codex-plugin/plugin.json version "${codex.version}" must match "${claudeManifest.version}"`);
+      }
+      if (typeof codex.description !== 'string' || !codex.description.trim()) {
+        fail(`${label}: .codex-plugin/plugin.json description is required`);
+      }
+      if (typeof codex.skills === 'string') {
+        const resolved = path.resolve(pluginDir, codex.skills);
+        if (!insideRepo(pluginDir, resolved) || !existsSync(resolved)) {
+          fail(`${label}: .codex-plugin/plugin.json skills path does not exist: ${codex.skills}`);
+        }
+      }
+    }
+  }
+
+  const agyPath = path.join(pluginDir, 'plugin.json');
+  if (existsSync(agyPath)) {
+    const agy = readJson(agyPath);
+    if (agy) {
+      if (agy.name !== claudeManifest.name) {
+        fail(`${label}: plugin.json name "${agy.name}" must match "${claudeManifest.name}"`);
+      }
+      if (agy.version !== claudeManifest.version) {
+        fail(`${label}: plugin.json version "${agy.version}" must match "${claudeManifest.version}"`);
+      }
+      if (typeof agy.description !== 'string' || !agy.description.trim()) {
+        fail(`${label}: plugin.json description is required`);
+      }
+      if (agy.suggestedPrompts !== undefined) {
+        if (!Array.isArray(agy.suggestedPrompts) || agy.suggestedPrompts.length > 3) {
+          fail(`${label}: plugin.json suggestedPrompts must be an array of at most 3 strings`);
+        }
+      }
+    }
+  }
+}
+
 function checkPluginDir(pluginDir) {
   const label = path.relative(root, pluginDir);
   const manifestPath = path.join(pluginDir, '.claude-plugin', 'plugin.json');
@@ -82,6 +129,8 @@ function checkPluginDir(pluginDir) {
   if (typeof manifest.author?.name !== 'string' || !manifest.author.name.trim()) {
     fail(`${label}: plugin.json author.name is required`);
   }
+  checkCompanionManifests(pluginDir, manifest);
+
   const skillsDir = path.join(pluginDir, 'skills');
   if (!existsSync(skillsDir) || !statSync(skillsDir).isDirectory()) {
     fail(`${label}: skills/ is required`);
@@ -108,6 +157,67 @@ function walkPluginManifests(dir, found = []) {
     }
   }
   return found;
+}
+
+function checkCodexMarketplace(claudeMarketplaceName) {
+  const codexMarketFile = path.join(root, '.agents', 'plugins', 'marketplace.json');
+  if (!existsSync(codexMarketFile)) return;
+  const cm = readJson(codexMarketFile);
+  if (!cm) return;
+  if (!kebab.test(cm.name ?? '')) fail('.agents/plugins/marketplace.json: name must be kebab-case');
+  if (claudeMarketplaceName && cm.name !== claudeMarketplaceName) {
+    fail(`.agents/plugins/marketplace.json: name "${cm.name}" must match "${claudeMarketplaceName}"`);
+  }
+  if (!Array.isArray(cm.plugins)) {
+    fail('.agents/plugins/marketplace.json: plugins must be an array');
+    return;
+  }
+  const seen = new Set();
+  for (const entry of cm.plugins) {
+    if (!kebab.test(entry?.name ?? '')) {
+      fail(`.agents/plugins/marketplace.json: invalid plugin name ${JSON.stringify(entry?.name)}`);
+      continue;
+    }
+    if (seen.has(entry.name)) fail(`.agents/plugins/marketplace.json: duplicate plugin ${entry.name}`);
+    seen.add(entry.name);
+    const src = entry?.source;
+    if (!src || src.source !== 'local' || typeof src.path !== 'string' || !src.path.startsWith('./') || src.path.includes('..') || src.path.includes('\\')) {
+      fail(`.agents/plugins/marketplace.json: ${entry.name} source must be { source: "local", path: "./..." }`);
+      continue;
+    }
+    const target = path.resolve(root, src.path);
+    if (!insideRepo(root, target) || !existsSync(target) || !statSync(target).isDirectory()) {
+      fail(`.agents/plugins/marketplace.json: ${entry.name} path does not exist: ${src.path}`);
+      continue;
+    }
+    const codexManifest = path.join(target, '.codex-plugin', 'plugin.json');
+    if (!existsSync(codexManifest)) {
+      fail(`.agents/plugins/marketplace.json: ${entry.name} missing .codex-plugin/plugin.json`);
+    }
+    if (!entry?.policy?.installation || !entry?.policy?.authentication) {
+      fail(`.agents/plugins/marketplace.json: ${entry.name} requires policy.installation and policy.authentication`);
+    }
+    if (typeof entry?.category !== 'string' || !entry.category.trim()) {
+      fail(`.agents/plugins/marketplace.json: ${entry.name} requires category`);
+    }
+  }
+}
+
+function checkRelativeDirList(fileLabel, pathsList) {
+  if (!Array.isArray(pathsList) || pathsList.length === 0) {
+    fail(`${fileLabel}: paths must be a non-empty array`);
+    return;
+  }
+  for (const relPath of pathsList) {
+    if (typeof relPath !== 'string' || !relPath.startsWith('./') || relPath.includes('..') || relPath.includes('\\')) {
+      fail(`${fileLabel}: invalid relative path "${relPath}"`);
+      continue;
+    }
+    const full = path.resolve(root, relPath);
+    if (!insideRepo(root, full) || !existsSync(full) || !statSync(full).isDirectory()) {
+      fail(`${fileLabel}: directory does not exist inside repo: ${relPath}`);
+    }
+  }
 }
 
 function selfTest() {
@@ -182,6 +292,20 @@ if (marketplace) {
       registered.set(path.resolve(real), entry.name);
     }
   }
+}
+
+checkCodexMarketplace(marketplace?.name);
+
+const pkgFile = path.join(root, 'package.json');
+if (existsSync(pkgFile)) {
+  const pkg = readJson(pkgFile);
+  if (pkg?.pi?.skills) checkRelativeDirList('package.json (pi.skills)', pkg.pi.skills);
+}
+
+const skillsShFile = path.join(root, 'skills.sh.json');
+if (existsSync(skillsShFile)) {
+  const cfg = readJson(skillsShFile);
+  if (cfg) checkRelativeDirList('skills.sh.json', cfg.paths);
 }
 
 for (const pluginDir of walkPluginManifests(root)) {

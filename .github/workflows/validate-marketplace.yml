@@ -10,15 +10,22 @@ permissions:
 
 jobs:
   static:
-    name: static checks
+    name: static checks and skill tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Run repo constraint checks
         run: node scripts/validate-marketplace.mjs
+      - name: Run setup-project-specs tests
+        run: python plugins/zimondeng-skills/skills/setup-project-specs/tests/test_spec_tools.py
+      - name: Run agents-doctor tests
+        run: python plugins/zimondeng-skills/skills/agents-doctor/tests/test_doctor_tools.py
 
   official:
     name: claude plugin validate
@@ -36,3 +43,5 @@ jobs:
         run: claude plugin validate --strict .
       - name: Validate zimondeng-skills
         run: claude plugin validate --strict ./plugins/zimondeng-skills
+      - name: Validate windows-notify
+        run: claude plugin validate --strict ./plugins/windows-notify

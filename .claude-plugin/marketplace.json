@@ -1,15 +1,15 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
-  "name": "zimondeng-marketplace",
-  "description": "A curated collection of Claude Code plugins and engineering skills.",
+  "name": "zimondeng-plugins",
+  "description": "Personal multi-agent plugin and skill marketplace by zimondeng (Claude Code, Codex, Antigravity, Pi, DSH, Grok, Hermes, OpenCode).",
   "owner": {
-    "name": "z1m0n"
+    "name": "zimondeng"
   },
   "plugins": [
     {
       "name": "zimondeng-skills",
       "source": "./plugins/zimondeng-skills",
-      "description": "Initialize, update, and audit project-specific engineering conventions extracted from the repository's real code and docs."
+      "description": "Engineering workflow skills for project specs extraction and multi-agent rules/skills auditing (setup-project-specs, agents-doctor)."
     },
     {
       "name": "windows-notify",

@@ -1,181 +1,142 @@
-# zimondeng-marketplace
+# zimondeng-plugins
 
-个人维护的 Claude Code Plugin Marketplace。用一个仓库长期开发、注册和分发 Plugin，以及其中的 Skill、Agent、Hook、MCP。
+由 **zimondeng** 维护的多 Agent 插件与技能仓库（Monorepo）。一份源码同时适配主流 Coding Agent 插件/技能生态：
 
-Marketplace 只做插件索引。每个 Plugin 单独安装、单独标版本。
+- **Claude Code**：`.claude-plugin/marketplace.json` + `<plugin>/.claude-plugin/plugin.json`
+- **OpenAI Codex**：`.agents/plugins/marketplace.json` + `<plugin>/.codex-plugin/plugin.json`
+- **Antigravity (`agy`)**：`<plugin>/plugin.json` + `skills/<name>/SKILL.md`
+- **Pi (`pi-coding-agent`)**：根目录 `package.json`（`pi.skills`）
+- **Grok Build / DSH / Hermes / OpenCode / `skills.sh` / `cc-switch`**：标准 `SKILL.md` + `skills.sh.json`
 
-## 插件目录
+Marketplace 只做插件索引，每个 Plugin 独立安装、独立维护 SemVer 版本。
 
-| Plugin | Description | Version | Skills | 安装 |
+## 插件与技能目录
+
+| Plugin | Version | Skills | 适用范围 | Description |
 | --- | --- | --- | --- | --- |
-| zimondeng-skills | Initialize, update, and audit project-specific engineering conventions extracted from the repository's real code and docs. | 0.1.0 | setup-project-specs | `claude plugin install zimondeng-skills@zimondeng-marketplace` |
-| windows-notify | Send Windows desktop notifications when Claude Code finishes or needs attention. | 0.2.1 | claude-notify | `claude plugin install windows-notify@zimondeng-marketplace` |
+| `zimondeng-skills` | `0.2.0` | `setup-project-specs`, `agents-doctor` | 跨 Agent（Claude / Codex / AGY / Pi / DSH / Grok / Hermes / OpenCode） | 提取与审计项目工程规范；跨 Agent 全局规则体检、技能频率统计与安全归档清理。 |
+| `windows-notify` | `0.2.1` | `claude-notify`（+ `Stop` / `Notification` hooks） | Claude Code（Windows） | Claude Code 完成或需要人工处理时发送 Windows 桌面通知。 |
 
-版本来自各插件的 `plugin.json`，不写在 `marketplace.json`。调用 `claude-notify` 用 `/windows-notify:claude-notify`。
+版本以各插件的 `plugin.json` 为准，不重复写在 `marketplace.json`。
 
-Windows 通知插件安装后会自动启用 `Stop` 和 `Notification` hooks。若之前配置过全局通知 hook，可执行 `/windows-notify:setup` 清理旧的重复配置。
+## 多 Agent 安装指南
 
-## 使用教程
-
-### 1. 添加整个 Marketplace
-
-Marketplace 是插件索引。先添加 Marketplace，之后才能按插件名称安装其中的插件。
-
-GitHub 远程仓库：
+### 1. Claude Code
 
 ```bash
-claude plugin marketplace add zimondeng/marketplace
+claude plugin marketplace add zimondeng/zimondeng-plugins
+claude plugin install zimondeng-skills@zimondeng-plugins
+# Windows 桌面通知（可选，仅 Claude Code）
+claude plugin install windows-notify@zimondeng-plugins
 ```
 
-这里的仓库名是 `marketsplace`（拼写如此），Marketplace 名称是 `zimondeng-marketplace`。
-
-如果要使用本地工作区版本，在仓库根目录执行：
-
-```bash
-claude plugin marketplace add .
-```
-
-查看已经添加的 Marketplace：
-
-```bash
-claude plugin marketplace list
-```
-
-也可以在 Claude Code 中执行：
-
-```text
-/plugin
-```
-
-然后进入 Marketplaces 查看状态。
-
-### 2. 安装当前仓库中的插件
-
-先添加 `zimondeng-marketplace`，再按需安装插件。当前仓库提供以下插件：
-
-#### zimondeng-skills
-
-安装：
-
-```bash
-claude plugin install zimondeng-skills@zimondeng-marketplace
-```
-
-安装后使用：
+调用技能：
 
 ```text
 /zimondeng-skills:setup-project-specs
-```
-
-该 Skill 用于初始化、更新和审计项目工程规范，只写入 `docs/agent-spec/**` 及约定的说明文件，不修改业务代码。
-
-#### windows-notify
-
-安装：
-
-```bash
-claude plugin install windows-notify@zimondeng-marketplace
-```
-
-安装后，`Stop` 和 `Notification` hooks 会自动生效。执行以下命令可以清理旧的全局通知 hook，避免重复通知：
-
-```text
+/zimondeng-skills:agents-doctor
 /windows-notify:setup
 ```
 
-该插件还提供说明 Skill：
-
-```text
-/windows-notify:claude-notify
-```
-
-### 3. 更新 Marketplace 和插件
-
-远程仓库有更新时，先更新 Marketplace 索引：
+更新：
 
 ```bash
-claude plugin marketplace update zimondeng-marketplace
+claude plugin marketplace update zimondeng-plugins
+claude plugin update zimondeng-skills@zimondeng-plugins
 ```
 
-再更新已经安装的插件：
+### 2. OpenAI Codex
 
 ```bash
-claude plugin update zimondeng-skills@zimondeng-marketplace
-claude plugin update windows-notify@zimondeng-marketplace
+codex plugin marketplace add zimondeng/zimondeng-plugins
+codex plugin add zimondeng-skills@zimondeng-plugins
 ```
 
-如果只更新其中一个插件，只执行对应的命令即可。插件只有在 `plugin.json` 的 `version` 发生变化后，更新命令才会获取新的插件版本。
-
-### 4. 启用自动更新
-
-在 Claude Code 中执行：
-
-```text
-/plugin
-```
-
-进入 Marketplaces，为 `zimondeng-marketplace` 选择 **Enable auto-update**。自动更新开关由 Claude Code 管理，不写在 `marketplace.json` 中。
-
-### 5. 查看、禁用和移除
-
-查看已安装插件：
+本地调试可直接添加工作区路径：
 
 ```bash
-claude plugin list
+codex plugin marketplace add .
+codex plugin list
 ```
 
-在 Claude Code 中打开 `/plugin`，可以对单个插件执行启用、禁用或卸载操作。
+### 3. Antigravity (`agy`)
 
-移除整个 Marketplace：
+将 `plugins/zimondeng-skills` 安装或链接到 `~/.gemini/config/plugins/zimondeng-skills`（包含标准根目录 `plugin.json` 与 `skills/`），即可自动发现 `setup-project-specs` 和 `agents-doctor`。
+
+### 4. Pi (`pi-coding-agent`)
 
 ```bash
-claude plugin marketplace remove zimondeng-marketplace
+pi install git:github.com/zimondeng/zimondeng-plugins
 ```
 
-这会同时移除通过该 Marketplace 安装的插件。
-
-### 6. 本地开发和校验
-
-在仓库根目录执行：
+### 5. Grok Build
 
 ```bash
-node scripts/validate-marketplace.mjs
-claude plugin validate --strict .
-claude plugin validate --strict ./plugins/zimondeng-skills
-claude plugin validate --strict ./plugins/windows-notify
+grok plugin install zimondeng/zimondeng-plugins --trust
 ```
 
-本地 Marketplace 添加后，工作区文件会直接生效；远程安装用户则需要先更新 Marketplace，再更新具体插件。
-
-## 开发指南
-
-1. 复制 `templates/plugin-template/` 到 `plugins/<name>/`，按模板 `README.md` 改名、写 Skill、注册。
-2. 在 `.claude-plugin/marketplace.json` 的 `plugins` 里追加 `{ "name", "source", "description" }`。`source` 形如 `./plugins/<name>`。
-3. 校验：
+### 6. DeepSeek Harness (`dsh`)
 
 ```bash
-node scripts/validate-marketplace.mjs
-claude plugin validate --strict .
-claude plugin validate --strict ./plugins/<name>
+dsh plugin --profile <profile-name> add git+https://github.com/zimondeng/zimondeng-plugins.git
 ```
 
-4. 发布时只递增该插件 `plugin.json` 的 `version`，并更新 `CHANGELOG.md`。细节见 `docs/development.md` 和 `CONTRIBUTING.md`。
+### 7. Hermes Agent
+
+```bash
+# 直接按需安装单个技能
+hermes skills install https://raw.githubusercontent.com/zimondeng/zimondeng-plugins/main/plugins/zimondeng-skills/skills/agents-doctor/SKILL.md --name agents-doctor
+hermes skills install https://raw.githubusercontent.com/zimondeng/zimondeng-plugins/main/plugins/zimondeng-skills/skills/setup-project-specs/SKILL.md --name setup-project-specs
+```
+
+### 8. `npx skills` (`skills.sh`) & `cc-switch`
+
+```bash
+npx skills add zimondeng/zimondeng-plugins
+# 或指定单个技能
+npx skills add zimondeng/zimondeng-plugins --skill agents-doctor
+```
+
+在 `cc-switch` 的 Skill 仓库中添加 `zimondeng/zimondeng-plugins` 即可统一分发到本机已启用的多个 Agent。
+
+## 技能说明
+
+### `agents-doctor`
+
+跨 Coding Agent 环境体检与治理技能（位于 `plugins/zimondeng-skills/skills/agents-doctor/`）：
+
+- `rules`：对照强模型最佳实践精简全局 `AGENTS.md` / `CLAUDE.md`，逐字节冻结安全/网络规则并多端同步（含 `cc-switch.db`）。
+- `skills`：全量盘点共享库、各 Agent 目录与插件，基于真实会话日志统计使用频次（过滤系统提示词自动注入假命中），输出 30/60 天未用与重叠清单。
+- `cleanup`：先做跨技能引用与锁文件依赖检查，再执行 WAL 安全备份、死链清理、版本统一与只移不删归档，并生成可预检回滚脚本。
+- `full`：按 `rules` -> `skills` -> `cleanup` 分阶段推进。
+
+### `setup-project-specs`
+
+初始化、增量更新和审计项目级工程规范（位于 `plugins/zimondeng-skills/skills/setup-project-specs/`），只写入 `docs/agent-spec/**` 及约定的指令文件托管块，不修改业务源码。
 
 ## 目录结构
 
 ```text
-.claude-plugin/marketplace.json
+.claude-plugin/marketplace.json      # Claude Code / Grok Marketplace 索引
+.agents/plugins/marketplace.json     # Codex Marketplace 索引
 .github/workflows/validate-marketplace.yml
+package.json                         # Pi Package 清单（pi.skills）
+skills.sh.json                       # skills.sh / npx skills 扫描路径
 docs/development.md
-plugins/zimondeng-skills/
-  .claude-plugin/plugin.json
-  skills/setup-project-specs/SKILL.md
-plugins/windows-notify/
-  .claude-plugin/plugin.json
-  hooks/hooks.json
-  commands/setup.md
-  scripts/notify.ps1
-  skills/claude-notify/SKILL.md
+plugins/
+  zimondeng-skills/
+    .claude-plugin/plugin.json       # Claude Code manifest
+    .codex-plugin/plugin.json        # Codex manifest
+    plugin.json                      # Antigravity / Agent Plugins manifest
+    skills/
+      setup-project-specs/
+      agents-doctor/
+  windows-notify/
+    .claude-plugin/plugin.json
+    hooks/hooks.json
+    commands/setup.md
+    scripts/notify.ps1
+    skills/claude-notify/SKILL.md
 scripts/validate-marketplace.mjs
 templates/plugin-template/
 CHANGELOG.md
@@ -183,34 +144,19 @@ CONTRIBUTING.md
 README.md
 ```
 
-`templates/plugin-template/` 不在 Marketplace 注册表里。
+`templates/plugin-template/` 不注册到任何 Marketplace。
 
-## 设计原则
+## 本地校验与测试
 
-用 Monorepo 是为了让目录、校验和发布保持在一处：插件文件就在仓库内，entry 用相对路径。某个插件需要独立权限或独立发布节奏时，再拆成单独的 GitHub 仓库，并把 `source` 改成官方的 `github` 或 `git-subdir`。在那之前不要拆。
+在仓库根目录执行：
 
-## 常见问题
+```bash
+node scripts/validate-marketplace.mjs
+python plugins/zimondeng-skills/skills/setup-project-specs/tests/test_spec_tools.py
+python plugins/zimondeng-skills/skills/agents-doctor/tests/test_doctor_tools.py
+claude plugin validate --strict .
+claude plugin validate --strict ./plugins/zimondeng-skills
+claude plugin validate --strict ./plugins/windows-notify
+```
 
-**Marketplace 和 Plugin 有什么区别？**
-
-Marketplace 是带 `.claude-plugin/marketplace.json` 的目录，列出可以安装哪些插件。Plugin 是被安装的那一份，里面才有技能和版本。
-
-**Plugin 和 Skill 有什么区别？**
-
-Plugin 是安装和版本单元。Skill 是插件里的一项能力，文件是 `skills/<name>/SKILL.md`。一个插件可以有多个 Skill。
-
-**为什么安装后 Skill 名称带有插件前缀？**
-
-官方把插件组件命名在 manifest `name` 下面。`zimondeng-skills` 里的 `setup-project-specs` 因此是 `/zimondeng-skills:setup-project-specs`，避免和别的插件里的同名技能冲突。
-
-**新增 Skill 是否必须新增 Plugin？**
-
-不必须。在现有插件的 `skills/` 下加一个目录即可。只有需要单独安装或单独版本时才新建 Plugin。
-
-**如何排查 Plugin 安装失败？**
-
-先在仓库根目录跑 `claude plugin validate --strict .` 和对应插件目录。相对路径里的 `..` 会在校验时报错；目录不存在则校验可能通过，但安装时报 `Source path does not exist`。entry `name` 和 `plugin.json` 的 `name` 不一致时，用 manifest 名去装会报不在该 Marketplace 中。
-
-**如何更新插件版本？**
-
-改该插件 `plugin.json` 的 `version` 并推送。用户执行 `claude plugin marketplace update zimondeng-marketplace`，再执行 `claude plugin update <plugin>@zimondeng-marketplace`。版本字符串不改，远程安装用户不会收到新文件。
+更多开发与发布规范见 `docs/development.md` 和 `CONTRIBUTING.md`。

@@ -3,6 +3,6 @@
   "version": "0.2.1",
   "description": "Send Windows desktop notifications when Claude Code finishes or needs attention.",
   "author": {
-    "name": "z1m0n"
+    "name": "zimondeng"
   }
 }

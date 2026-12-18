@@ -4,8 +4,15 @@
 
 ## Unreleased
 
+### Changed
+
+- 将 Marketplace 名称由 `zimondeng-marketplace` 改为 `zimondeng-plugins`，作者/维护者统一更新为 `zimondeng`。
+- 扩展多 Agent 生态发现与安装支持：新增 Codex `.agents/plugins/marketplace.json` 与 `.codex-plugin/plugin.json`、Antigravity 根目录 `plugin.json`、Pi `package.json`（`pi.skills`）与 `skills.sh.json`，并补充 Grok、DSH、Hermes、`cc-switch` 安装指引。
+- 扩展 `scripts/validate-marketplace.mjs` 与 GitHub Actions CI，覆盖多端清单一致性校验和技能脚本单元测试。
+
 ### Added
 
+- `zimondeng-skills` 升级至 `0.2.0`：新增 `agents-doctor` 技能（含 `references/`、无依赖 `scripts/doctor_tools.py` 及单元测试），覆盖跨 Agent 全局规则审计同步、技能日志使用频率统计与可回滚安全归档流程。
 - 注册插件 `zimondeng-skills` 0.1.0，包含技能 `setup-project-specs`。
 - 注册插件 `windows-notify` 0.2.1，包含 `Stop`、`Notification` hooks 和 `/windows-notify:setup` 清理命令；修复 Windows PowerShell 5.1 无法解析 UTF-8 中文脚本的问题。
 
