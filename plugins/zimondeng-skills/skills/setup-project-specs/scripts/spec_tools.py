@@ -3,7 +3,7 @@
 
 The agent decides what the conventions are. This script only discovers
 manifests, merges managed text, and checks files that already exist.
-It never installs tools, never touches a code index, and never writes
+It never installs tools, never executes repository commands, and never writes
 outside the path it was given.
 """
 
@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import sys
 from pathlib import Path
@@ -20,8 +21,6 @@ from pathlib import Path
 
 START = "<!-- PROJECT-SPECS:START -->"
 END = "<!-- PROJECT-SPECS:END -->"
-CODEGRAPH_START = "<!-- CODEGRAPH:START -->"
-CODEGRAPH_END = "<!-- CODEGRAPH:END -->"
 HUMAN_START = "<!-- agent-spec:human:start -->"
 HUMAN_END = "<!-- agent-spec:human:end -->"
 GENERATED = "<!-- agent-spec:generated -->"
@@ -53,7 +52,6 @@ SKIP_DIRS = {
     "__pycache__",
     ".venv",
     "venv",
-    ".codegraph",
     "coverage",
     ".next",
     ".nuxt",
@@ -384,29 +382,10 @@ def discover(root: Path, which=shutil.which) -> dict[str, object]:
         "manifests": manifests,
         "layout": layout,
         "secret_files_present": secret_files,
-        "codegraph_dir": (root / ".codegraph").is_dir(),
-        "codegraph_cli_on_path": which("codegraph") is not None,
-    }
-
-
-def retrieval_plan(mcp: str, cli: str, indexed: str) -> dict[str, object]:
-    """Pick a retrieval backend. Never returns an action that mutates an index."""
-    allowed = {"yes", "no", "unknown"}
-    for label, value in (("mcp", mcp), ("cli", cli), ("indexed", indexed)):
-        if value not in allowed:
-            raise ValueError(f"{label} must be yes, no, or unknown")
-    forbidden = ["install", "init", "index", "sync", "uninit", "upgrade"]
-    if mcp == "yes" and indexed != "no":
-        action = "mcp"
-    elif cli == "yes" and indexed != "no":
-        action = "cli"
-    else:
-        action = "native"
-    return {
-        "action": action,
-        "offer_init": cli == "yes" and indexed == "no",
-        "never_run": forbidden,
-        "indexed_miss_is_not_absence": True,
+        "tools": {
+            "rg_on_path": which("rg") is not None,
+            "ast_grep_on_path": which("ast-grep") is not None,
+        },
     }
 
 
@@ -655,9 +634,12 @@ def _explicit_evidence_quotes(text: str) -> list[str]:
 
 def _instruction_lines(text: str) -> list[str]:
     # shortcut: one physical line is one sentence. Upgrade when instruction files wrap a sentence across lines.
-    for start, end in ((START, END), (CODEGRAPH_START, CODEGRAPH_END)):
-        if start in text and end in text:
-            text = re.sub(re.escape(start) + r".*?" + re.escape(end), "", text, flags=re.DOTALL)
+    text = re.sub(
+        r"<!--\s*([A-Z0-9_-]+):START\s*-->.*?<!--\s*\1:END\s*-->",
+        "",
+        text,
+        flags=re.DOTALL,
+    )
     text = re.sub(r"(?ms)^#{1,6}\s+Agent skills\b.*\Z", "", text)
     lines: list[str] = []
     for raw in text.splitlines():
@@ -812,6 +794,705 @@ def check_specs(root: Path, spec_dir: str = "docs/agent-spec") -> dict[str, obje
     return {"ok": not confirmed, "issues": issues}
 
 
+
+_SHELL_META_RE = re.compile(r"(\||&&|\|\||;|>>|>|<|\$\(|\x60|\r|\n|(?:^|\s)&(?:\s|$))")
+_MAKE_TARGET_RE = re.compile(r"^([A-Za-z0-9_.-]+)\s*:(?!=)", re.MULTILINE)
+_DEPLOY_TOKENS = {
+    "deploy",
+    "publish",
+    "release",
+    "push",
+    "curl",
+    "wget",
+    "upload",
+}
+_WRITE_TOKENS = {
+    "--fix",
+    "--write",
+    "rm",
+    "rmdir",
+    "del",
+    "clean",
+    "install",
+    "uninstall",
+    "add",
+    "remove",
+    "upgrade",
+    "update",
+    "migrate",
+    "seed",
+    "reset",
+    "drop",
+    "codegen",
+    "generate",
+    "init",
+    "sync",
+    "apply",
+    "mkdir",
+    "touch",
+    "mv",
+    "cp",
+}
+_LONG_RUNNING_TOKENS = {
+    "dev",
+    "serve",
+    "server",
+    "start",
+    "watch",
+    "--watch",
+    "preview",
+    "storybook",
+    "daemon",
+    "tail",
+}
+_SAFE_PM_SCRIPTS = {
+    "test",
+    "lint",
+    "typecheck",
+    "type-check",
+    "check",
+    "validate",
+    "verify",
+    "test:unit",
+    "test:ci",
+    "lint:check",
+    "format:check",
+}
+_SAFE_MAKE_TARGETS = {"test", "lint", "check", "typecheck", "verify", "validate"}
+_SAFE_PYTHON_TOOLS = {"pytest", "mypy", "flake8", "pylint", "pyright", "bandit"}
+
+
+def _has_shell_meta(cmd: str) -> str | None:
+    match = _SHELL_META_RE.search(cmd)
+    if not match:
+        return None
+    token = match.group(1).strip() or "newline"
+    return f"untrusted shell syntax ({token!r}) is not allowed for auto-run"
+
+
+def _extract_verification_entries(text: str, file_label: str) -> tuple[list[tuple[str, str, str]], list[dict[str, str]]]:
+    """Return ([(raw_cmd, file_label, rule_title), ...], [not_specified_entries])."""
+    commands: list[tuple[str, str, str]] = []
+    not_specified: list[dict[str, str]] = []
+    for part in re.split(r"(?m)^### Rule\b", text)[1:]:
+        section = re.split(r"(?m)^## ", part, maxsplit=1)[0]
+        header_tail = section.split("\n", 1)[0].strip()
+        rule_title = f"Rule {header_tail}".strip() if header_tail else "Rule"
+        match = re.search(
+            r"(?ms)^Verification:[ \t]*(.*?)(?=^(?:Status|Confidence|Description|Evidence|Preferred pattern|Exceptions|Verification):|^### |^## |\Z)",
+            section,
+        )
+        if not match or not match.group(1).strip():
+            not_specified.append({"file": file_label, "rule": rule_title})
+            continue
+        body = match.group(1).strip()
+        fences = list(re.finditer(r"(?ms)^\x60\x60\x60[^\n]*\n(.*?)^\x60\x60\x60", body))
+        found_any = False
+        if fences:
+            for fence in fences:
+                for raw_line in fence.group(1).splitlines():
+                    line = raw_line.strip()
+                    if not line or line.startswith("#"):
+                        continue
+                    commands.append((line, file_label, rule_title))
+                    found_any = True
+            if not found_any:
+                not_specified.append({"file": file_label, "rule": rule_title})
+            continue
+
+        saw_not_specified = False
+        for raw_line in body.splitlines():
+            line = re.sub(r"^(?:[-*]|\d+[.)])\s+", "", raw_line.strip()).strip()
+            if not line:
+                continue
+            cleaned = line.strip("\x60").rstrip(".").strip().lower()
+            if cleaned in {"not specified", "none", "n/a", "未指定"}:
+                saw_not_specified = True
+                continue
+            inline_ticks = re.findall(r"\x60([^\x60\n]+)\x60", line)
+            if inline_ticks:
+                for tick in inline_ticks:
+                    t = tick.strip()
+                    if not t:
+                        continue
+                    if t.lower().rstrip(".") == "not specified":
+                        saw_not_specified = True
+                    else:
+                        commands.append((t, file_label, rule_title))
+                        found_any = True
+            else:
+                commands.append((line, file_label, rule_title))
+                found_any = True
+        if not found_any and (saw_not_specified or True):
+            not_specified.append({"file": file_label, "rule": rule_title})
+    return commands, not_specified
+
+
+def _build_repo_source_index(root: Path) -> dict[str, object]:
+    pkg_scripts: dict[str, tuple[str, str]] = {}
+    pkg_deps: set[str] = set()
+    pkg_paths: list[str] = []
+
+    manifest_paths = [root / "package.json"]
+    for item in discover(root).get("manifests", []):
+        if isinstance(item, dict) and item.get("name") == "package.json":
+            p = root / str(item["path"])
+            if p not in manifest_paths:
+                manifest_paths.append(p)
+    for pkg_path in manifest_paths:
+        if not pkg_path.is_file() or pkg_path.is_symlink():
+            continue
+        text = _read_text(pkg_path)
+        if not text:
+            continue
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(data, dict):
+            continue
+        rel = _rel(pkg_path, root)
+        pkg_paths.append(rel)
+        scripts = data.get("scripts")
+        if isinstance(scripts, dict):
+            for name, body in scripts.items():
+                if isinstance(name, str) and isinstance(body, str) and name not in pkg_scripts:
+                    pkg_scripts[name] = (rel, body)
+        for dep_key in ("dependencies", "devDependencies", "peerDependencies"):
+            deps = data.get(dep_key)
+            if isinstance(deps, dict):
+                pkg_deps.update(k for k in deps.keys() if isinstance(k, str))
+
+    makefile_path: str | None = None
+    make_targets: set[str] = set()
+    for mk_name in ("Makefile", "makefile", "GNUmakefile"):
+        mk = root / mk_name
+        if mk.is_file() and not mk.is_symlink():
+            makefile_path = mk_name
+            mk_text = _read_text(mk) or ""
+            make_targets = set(_MAKE_TARGET_RE.findall(mk_text))
+            break
+
+    pyproject_text = ""
+    pyproject_path: str | None = None
+    if (root / "pyproject.toml").is_file() and not (root / "pyproject.toml").is_symlink():
+        pyproject_path = "pyproject.toml"
+        pyproject_text = _read_text(root / "pyproject.toml") or ""
+    requirements_text = ""
+    if (root / "requirements.txt").is_file() and not (root / "requirements.txt").is_symlink():
+        requirements_text = _read_text(root / "requirements.txt") or ""
+
+    workflows: list[tuple[str, str]] = []
+    wf_dir = root / ".github" / "workflows"
+    if wf_dir.is_dir():
+        for wf in sorted(wf_dir.iterdir()):
+            if wf.is_file() and not wf.is_symlink() and wf.suffix.lower() in {".yml", ".yaml"}:
+                workflows.append((_rel(wf, root), _read_text(wf) or ""))
+
+    return {
+        "pkg_scripts": pkg_scripts,
+        "pkg_deps": pkg_deps,
+        "pkg_paths": pkg_paths,
+        "makefile_path": makefile_path,
+        "make_targets": make_targets,
+        "pyproject_path": pyproject_path,
+        "pyproject_text": pyproject_text,
+        "requirements_text": requirements_text,
+        "workflows": workflows,
+    }
+
+
+def _safe_repo_file(root: Path, candidate: str) -> str | None:
+    if not candidate or candidate.startswith("-"):
+        return None
+    raw = candidate.strip("'\"")
+    target = (root / raw).resolve()
+    try:
+        target.relative_to(root.resolve())
+    except ValueError:
+        return None
+    if target.is_file() and not target.is_symlink():
+        return _rel(target, root)
+    return None
+
+
+def _safe_repo_dir(root: Path, candidate: str) -> str | None:
+    if not candidate or candidate.startswith("-"):
+        return None
+    raw = candidate.strip("'\"")
+    target = (root / raw).resolve()
+    try:
+        target.relative_to(root.resolve())
+    except ValueError:
+        return None
+    if target.is_dir() and not target.is_symlink():
+        return _rel(target, root)
+    return None
+
+
+def _find_in_workflows(cmd: str, workflows: list[tuple[str, str]]) -> str | None:
+    norm = _norm_ws(cmd)
+    for rel, text in workflows:
+        if norm in _norm_ws(text):
+            return rel
+    return None
+
+
+def _find_command_source(
+    cmd: str,
+    tokens: list[str],
+    root: Path,
+    index: dict[str, object],
+) -> tuple[dict[str, object], str | None]:
+    """Return (source_dict, underlying_script_body_if_any)."""
+    if not tokens:
+        return {"found": False, "kind": None, "path": None, "detail": "empty command"}, None
+
+    pkg_scripts: dict[str, tuple[str, str]] = index["pkg_scripts"]  # type: ignore[assignment]
+    pkg_deps: set[str] = index["pkg_deps"]  # type: ignore[assignment]
+    pkg_paths: list[str] = index["pkg_paths"]  # type: ignore[assignment]
+    makefile_path: str | None = index["makefile_path"]  # type: ignore[assignment]
+    make_targets: set[str] = index["make_targets"]  # type: ignore[assignment]
+    pyproject_path: str | None = index["pyproject_path"]  # type: ignore[assignment]
+    pyproject_text: str = index["pyproject_text"]  # type: ignore[assignment]
+    requirements_text: str = index["requirements_text"]  # type: ignore[assignment]
+    workflows: list[tuple[str, str]] = index["workflows"]  # type: ignore[assignment]
+
+    # Strip leading env var assignments like PYTHONDONTWRITEBYTECODE=1
+    pos = 0
+    while pos < len(tokens) and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=.*$", tokens[pos]):
+        pos += 1
+    core = tokens[pos:]
+    if not core:
+        return {"found": False, "kind": None, "path": None, "detail": "no executable token"}, None
+
+    exe = core[0]
+    args = core[1:]
+
+    # 1. Node package managers
+    if exe in {"npm", "pnpm", "yarn", "bun"}:
+        script_name: str | None = None
+        if args:
+            if args[0] == "run" and len(args) >= 2:
+                script_name = args[1]
+            elif args[0] == "test":
+                script_name = "test"
+            elif exe in {"pnpm", "yarn"} and args[0] not in {
+                "install", "add", "remove", "exec", "dlx", "publish", "init", "upgrade", "update",
+            }:
+                script_name = args[0]
+        if script_name is not None:
+            if script_name in pkg_scripts:
+                rel, body = pkg_scripts[script_name]
+                return {
+                    "found": True,
+                    "kind": "package.json",
+                    "path": rel,
+                    "detail": f"script '{script_name}' in {rel}",
+                }, body
+            wf = _find_in_workflows(cmd, workflows)
+            if wf:
+                return {"found": True, "kind": "ci-workflow", "path": wf, "detail": f"found in {wf}"}, None
+            return {
+                "found": False,
+                "kind": None,
+                "path": None,
+                "detail": f"script '{script_name}' not found in package.json",
+            }, None
+        if args and args[0] in {"exec", "dlx"} and len(args) >= 2:
+            tool = args[1]
+            if tool in pkg_deps and pkg_paths:
+                return {"found": True, "kind": "package.json", "path": pkg_paths[0], "detail": f"dependency '{tool}'"}, None
+        if pkg_paths:
+            return {"found": True, "kind": "package.json", "path": pkg_paths[0], "detail": f"{exe} with {pkg_paths[0]}"}, None
+        return {"found": False, "kind": None, "path": None, "detail": "no package.json found"}, None
+
+    if exe == "npx" and args:
+        tool = args[0]
+        if tool in pkg_deps and pkg_paths:
+            return {"found": True, "kind": "package.json", "path": pkg_paths[0], "detail": f"dependency '{tool}'"}, None
+        wf = _find_in_workflows(cmd, workflows)
+        if wf:
+            return {"found": True, "kind": "ci-workflow", "path": wf, "detail": f"found in {wf}"}, None
+        return {"found": False, "kind": None, "path": None, "detail": f"tool '{tool}' not declared in package.json"}, None
+
+    # 2. Makefile
+    if exe == "make":
+        target = next((a for a in args if not a.startswith("-") and "=" not in a), None)
+        if makefile_path and (target is None or target in make_targets):
+            return {
+                "found": True,
+                "kind": "Makefile",
+                "path": makefile_path,
+                "detail": f"target '{target or 'default'}' in {makefile_path}",
+            }, None
+        return {
+            "found": False,
+            "kind": None,
+            "path": None,
+            "detail": f"target '{target}' not found in Makefile" if makefile_path else "no Makefile found",
+        }, None
+
+    # 3. Direct repo script paths (./script.sh, scripts/check.py)
+    if "/" in exe or exe.startswith("."):
+        rel = _safe_repo_file(root, exe)
+        if rel:
+            return {"found": True, "kind": "repo-script", "path": rel, "detail": f"script file {rel}"}, None
+        return {"found": False, "kind": None, "path": None, "detail": f"script '{exe}' not found in repository"}, None
+
+    # 4. Interpreters running a repo script or module
+    if exe in {"bash", "sh", "node", "python", "python3"}:
+        if exe == "node" and "--test" in args:
+            if pkg_paths:
+                return {"found": True, "kind": "package.json", "path": pkg_paths[0], "detail": "node --test"}, None
+            wf = _find_in_workflows(cmd, workflows)
+            if wf:
+                return {"found": True, "kind": "ci-workflow", "path": wf, "detail": f"found in {wf}"}, None
+        if exe in {"python", "python3"} and len(args) >= 2 and args[0] == "-m":
+            mod = args[1]
+            if mod == "unittest":
+                if "-s" in args:
+                    idx = args.index("-s")
+                    if idx + 1 < len(args):
+                        sdir = _safe_repo_dir(root, args[idx + 1])
+                        if sdir:
+                            return {"found": True, "kind": "repo-script", "path": sdir, "detail": f"unittest dir {sdir}"}, None
+                        return {"found": False, "kind": None, "path": None, "detail": f"unittest dir '{args[idx + 1]}' not found"}, None
+                if pyproject_path:
+                    return {"found": True, "kind": "pyproject.toml", "path": pyproject_path, "detail": "python -m unittest"}, None
+                if (root / "tests").is_dir():
+                    return {"found": True, "kind": "repo-script", "path": "tests", "detail": "tests/ directory"}, None
+                wf = _find_in_workflows(cmd, workflows)
+                if wf:
+                    return {"found": True, "kind": "ci-workflow", "path": wf, "detail": f"found in {wf}"}, None
+                return {"found": False, "kind": None, "path": None, "detail": "no Python project or tests/ directory found"}, None
+            # python -m pytest / ruff / mypy / flake8 ...
+            if mod in (pyproject_text + "\n" + requirements_text):
+                src_path = pyproject_path or "requirements.txt"
+                return {"found": True, "kind": src_path, "path": src_path, "detail": f"python -m {mod}"}, None
+            wf = _find_in_workflows(cmd, workflows)
+            if wf:
+                return {"found": True, "kind": "ci-workflow", "path": wf, "detail": f"found in {wf}"}, None
+            return {"found": False, "kind": None, "path": None, "detail": f"module '{mod}' not declared in repository"}, None
+
+        # Script path argument
+        script_arg = next((a for a in args if not a.startswith("-")), None)
+        if script_arg:
+            rel = _safe_repo_file(root, script_arg)
+            if rel:
+                return {"found": True, "kind": "repo-script", "path": rel, "detail": f"script file {rel}"}, None
+            return {"found": False, "kind": None, "path": None, "detail": f"script '{script_arg}' not found in repository"}, None
+
+    # 5. Python CLI tools directly (pytest, ruff, mypy, flake8, black, isort, uv, poetry)
+    if exe in {"pytest", "ruff", "mypy", "flake8", "pylint", "pyright", "black", "isort", "bandit", "uv", "poetry"}:
+        tool_name = exe
+        if exe in {"uv", "poetry"} and len(args) >= 2 and args[0] == "run":
+            tool_name = args[1]
+        tool_configs = {
+            "pytest": ("pytest.ini", "conftest.py", "setup.cfg"),
+            "ruff": ("ruff.toml", ".ruff.toml"),
+            "mypy": ("mypy.ini", ".mypy.ini", "setup.cfg"),
+            "flake8": (".flake8", "setup.cfg"),
+        }
+        for cfg in tool_configs.get(tool_name, ()):
+            if (root / cfg).is_file():
+                return {"found": True, "kind": cfg, "path": cfg, "detail": f"{tool_name} config in {cfg}"}, None
+        if pyproject_path and (tool_name in pyproject_text or exe in {"uv", "poetry"}):
+            return {"found": True, "kind": "pyproject.toml", "path": pyproject_path, "detail": f"{tool_name} in pyproject.toml"}, None
+        if requirements_text and tool_name in requirements_text:
+            return {"found": True, "kind": "requirements.txt", "path": "requirements.txt", "detail": f"{tool_name} in requirements.txt"}, None
+        wf = _find_in_workflows(cmd, workflows)
+        if wf:
+            return {"found": True, "kind": "ci-workflow", "path": wf, "detail": f"found in {wf}"}, None
+        return {"found": False, "kind": None, "path": None, "detail": f"tool '{tool_name}' not configured in repository"}, None
+
+    # 6. JVM / Rust / Go
+    if exe == "mvn":
+        if (root / "pom.xml").is_file():
+            return {"found": True, "kind": "pom.xml", "path": "pom.xml", "detail": "Maven project"}, None
+        return {"found": False, "kind": None, "path": None, "detail": "no pom.xml found"}, None
+    if exe == "gradle":
+        for gf in ("build.gradle", "build.gradle.kts"):
+            if (root / gf).is_file():
+                return {"found": True, "kind": gf, "path": gf, "detail": "Gradle project"}, None
+        return {"found": False, "kind": None, "path": None, "detail": "no Gradle build file found"}, None
+    if exe == "cargo":
+        if (root / "Cargo.toml").is_file():
+            return {"found": True, "kind": "Cargo.toml", "path": "Cargo.toml", "detail": "Cargo project"}, None
+        return {"found": False, "kind": None, "path": None, "detail": "no Cargo.toml found"}, None
+    if exe == "go":
+        if (root / "go.mod").is_file():
+            return {"found": True, "kind": "go.mod", "path": "go.mod", "detail": "Go module"}, None
+        return {"found": False, "kind": None, "path": None, "detail": "no go.mod found"}, None
+
+    # 7. JS/TS CLI tools directly (tsc, eslint, vitest, jest, prettier)
+    if exe in {"tsc", "eslint", "vitest", "jest", "mocha", "prettier"}:
+        dep_map = {"tsc": "typescript"}
+        dep = dep_map.get(exe, exe)
+        if dep in pkg_deps and pkg_paths:
+            return {"found": True, "kind": "package.json", "path": pkg_paths[0], "detail": f"dependency '{dep}'"}, None
+        wf = _find_in_workflows(cmd, workflows)
+        if wf:
+            return {"found": True, "kind": "ci-workflow", "path": wf, "detail": f"found in {wf}"}, None
+        return {"found": False, "kind": None, "path": None, "detail": f"tool '{exe}' not declared in package.json"}, None
+
+    # 8. CI workflow fallback
+    wf = _find_in_workflows(cmd, workflows)
+    if wf:
+        return {"found": True, "kind": "ci-workflow", "path": wf, "detail": f"found in {wf}"}, None
+    return {"found": False, "kind": None, "path": None, "detail": "no matching script, config, or workflow found in repository"}, None
+
+
+def _classify_single_command(tokens: list[str]) -> str:
+    if not tokens:
+        return "unknown"
+    pos = 0
+    while pos < len(tokens) and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=.*$", tokens[pos]):
+        pos += 1
+    core = tokens[pos:]
+    if not core:
+        return "unknown"
+    lower = [t.lower() for t in core]
+    exe = Path(lower[0]).name
+    args = lower[1:]
+    joined = " ".join(lower)
+
+    # 1. deploy-network
+    if exe in {"curl", "wget", "ssh", "scp", "rsync"}:
+        return "deploy-network"
+    if any(tok in _DEPLOY_TOKENS for tok in lower):
+        return "deploy-network"
+    if exe in {"terraform", "kubectl", "helm"} and any(a in {"apply", "destroy", "upgrade", "delete"} for a in args):
+        return "deploy-network"
+    if exe == "gh" and any(a in {"release", "pr"} for a in args):
+        return "deploy-network"
+
+    # 2. writes (respecting read-only --check flags on formatters)
+    has_check_flag = "--check" in args or "--dry-run" in args or "-n" in args
+    if exe in {"black", "isort", "prettier"}:
+        return "safe-check" if has_check_flag else "writes"
+    if exe == "ruff" and args and args[0] == "format":
+        return "safe-check" if has_check_flag else "writes"
+    if exe == "cargo" and args and args[0] == "fmt":
+        return "safe-check" if has_check_flag else "writes"
+    if exe == "eslint" and ("--fix" in args or "-w" in args):
+        return "writes"
+    if any(tok in _WRITE_TOKENS for tok in lower):
+        return "writes"
+    if "format" in args and not has_check_flag and "format:check" not in args:
+        return "writes"
+
+    # 3. long-running
+    if any(tok in _LONG_RUNNING_TOKENS for tok in lower):
+        return "long-running"
+    if exe in {"vite", "next", "nuxt", "webpack-dev-server", "nodemon"} and (not args or args[0] in {"dev", "serve"}):
+        return "long-running"
+    if exe == "vitest" and "run" not in args:
+        return "long-running"
+    if exe in {"docker", "docker-compose"} and "up" in args:
+        return "long-running"
+
+    # 4. safe-check
+    if exe in _SAFE_PYTHON_TOOLS:
+        return "safe-check"
+    if exe == "ruff" and args and args[0] == "check":
+        return "safe-check"
+    if exe in {"uv", "poetry"} and len(args) >= 2 and args[0] == "run":
+        return _classify_single_command(core[2:])
+    if exe in {"python", "python3"}:
+        if len(args) >= 2 and args[0] == "-m" and args[1] in {"unittest", "pytest", "mypy", "flake8", "pyright"}:
+            return "safe-check"
+        if args and (args[0].startswith("tests/") or "/tests/" in args[0] or Path(args[0]).name.startswith("test_")):
+            return "safe-check"
+    if exe in {"npm", "pnpm", "yarn", "bun"}:
+        script_name: str | None = None
+        if args:
+            if args[0] == "run" and len(args) >= 2:
+                script_name = args[1]
+            elif args[0] == "test":
+                script_name = "test"
+            elif exe in {"pnpm", "yarn"}:
+                script_name = args[0]
+        if script_name in _SAFE_PM_SCRIPTS:
+            return "safe-check"
+    if exe == "npx" and args:
+        return _classify_single_command(core[1:])
+    if exe == "tsc" and "--noemit" in args:
+        return "safe-check"
+    if exe in {"eslint", "jest", "mocha"}:
+        return "safe-check"
+    if exe == "vitest" and "run" in args:
+        return "safe-check"
+    if exe == "node":
+        if "--test" in args:
+            return "safe-check"
+        if args and ("validate" in Path(args[0]).name or "check" in Path(args[0]).name or Path(args[0]).name.startswith("test")):
+            return "safe-check"
+    if exe == "go" and args and args[0] in {"test", "vet"}:
+        return "safe-check"
+    if exe == "cargo" and args and args[0] in {"test", "check", "clippy"}:
+        return "safe-check"
+    if exe in {"mvn", "mvnw"} and any(a in {"test", "verify", "checkstyle:check"} for a in args):
+        return "safe-check"
+    if exe in {"gradle", "gradlew"} and any(a in {"test", "check"} for a in args):
+        return "safe-check"
+    if exe == "make":
+        target = next((a for a in args if not a.startswith("-") and "=" not in a), None)
+        if target in _SAFE_MAKE_TARGETS:
+            return "safe-check"
+    if "validate" in joined and not any(tok in _WRITE_TOKENS for tok in lower):
+        return "safe-check"
+    return "unknown"
+
+
+def _classify_risk(cmd: str, tokens: list[str], script_body: str | None) -> tuple[str, str | None]:
+    """Return (risk_category, extra_skip_reason)."""
+    meta_reason = _has_shell_meta(cmd)
+    if meta_reason:
+        if ">" in cmd:
+            return "writes", meta_reason
+        return "unknown", meta_reason
+
+    outer_risk = _classify_single_command(tokens)
+    if not script_body:
+        return outer_risk, None
+
+    body_meta = _has_shell_meta(script_body)
+    if body_meta:
+        if ">" in script_body:
+            return "writes", f"underlying package.json script uses {body_meta}"
+        return "unknown", f"underlying package.json script uses {body_meta}"
+
+    try:
+        body_tokens = shlex.split(script_body)
+    except ValueError:
+        return "unknown", "underlying package.json script could not be parsed"
+    body_risk = _classify_single_command(body_tokens)
+    severity = {"deploy-network": 4, "writes": 3, "long-running": 2, "unknown": 1, "safe-check": 0}
+    if severity[body_risk] > severity[outer_risk]:
+        return body_risk, f"underlying package.json script classified as {body_risk}"
+    return outer_risk, None
+
+
+def verify_plan(
+    root: Path,
+    spec_dir: str = "docs/agent-spec",
+    drafts: list[Path] | None = None,
+) -> dict[str, object]:
+    """Read-only extraction and classification of Verification commands."""
+    root = root.resolve()
+    md_files: list[Path] = []
+    if drafts:
+        for draft in drafts:
+            p = draft.resolve()
+            if not p.is_file():
+                raise SystemExit(f"draft file does not exist: {draft}")
+            md_files.append(p)
+    else:
+        spec_root = (root / spec_dir).resolve()
+        try:
+            spec_root.relative_to(root)
+        except ValueError:
+            raise SystemExit(f"spec dir escapes root: {spec_dir}")
+        if not spec_root.is_dir():
+            raise SystemExit(f"spec dir does not exist: {spec_dir}")
+        for dirpath, dirnames, filenames in os.walk(spec_root, followlinks=False):
+            dirnames[:] = [name for name in dirnames if name not in SKIP_DIRS and not name.startswith(".")]
+            for name in sorted(filenames):
+                if name.endswith(".md"):
+                    md_files.append(Path(dirpath) / name)
+
+    index = _build_repo_source_index(root)
+    deduped: dict[str, list[dict[str, str]]] = {}
+    raw_by_norm: dict[str, str] = {}
+    not_specified: list[dict[str, str]] = []
+
+    for path in md_files:
+        try:
+            file_label = _rel(path, root)
+        except ValueError:
+            file_label = str(path)
+        text = _read_text(path) or ""
+        entries, ns_entries = _extract_verification_entries(text, file_label)
+        not_specified.extend(ns_entries)
+        for raw_cmd, flabel, rtitle in entries:
+            norm = _norm_ws(raw_cmd)
+            if not norm:
+                continue
+            ref = {"file": flabel, "rule": rtitle}
+            if norm not in deduped:
+                deduped[norm] = [ref]
+                raw_by_norm[norm] = raw_cmd
+            elif ref not in deduped[norm]:
+                deduped[norm].append(ref)
+
+    plan_commands: list[dict[str, object]] = []
+    run_count = 0
+    skip_count = 0
+    not_in_repo_count = 0
+
+    for norm_cmd, rules in deduped.items():
+        raw_cmd = raw_by_norm[norm_cmd]
+        meta_reason = _has_shell_meta(raw_cmd)
+        try:
+            tokens = shlex.split(norm_cmd)
+        except ValueError:
+            tokens = norm_cmd.split()
+
+        if meta_reason:
+            source: dict[str, object] = {
+                "found": False,
+                "kind": None,
+                "path": None,
+                "detail": "skipped source execution check due to untrusted shell syntax",
+            }
+            risk, _ = _classify_risk(raw_cmd, tokens, None)
+            action = "skip"
+            reason = meta_reason
+            skip_count += 1
+        else:
+            source, script_body = _find_command_source(norm_cmd, tokens, root, index)
+            risk, extra_reason = _classify_risk(raw_cmd, tokens, script_body)
+            if not source["found"]:
+                action = "skip"
+                reason = f"not-in-repo: {source['detail']}"
+                skip_count += 1
+                not_in_repo_count += 1
+            elif risk != "safe-check":
+                action = "skip"
+                reason = extra_reason or f"risk category '{risk}' is not auto-run by default"
+                skip_count += 1
+            else:
+                action = "run"
+                reason = f"safe-check backed by {source['kind']} ({source['path']})"
+                run_count += 1
+
+        plan_commands.append(
+            {
+                "command": norm_cmd,
+                "rules": rules,
+                "source": source,
+                "risk": risk,
+                "action": action,
+                "reason": reason,
+            }
+        )
+
+    return {
+        "root": str(root),
+        "mode": "draft" if drafts else "spec-dir",
+        "commands": plan_commands,
+        "not_specified": not_specified,
+        "summary": {
+            "total_commands": len(plan_commands),
+            "run": run_count,
+            "skip": skip_count,
+            "not_in_repo": not_in_repo_count,
+            "not_specified": len(not_specified),
+        },
+    }
+
+
 def _emit(payload: dict[str, object], ok: bool) -> int:
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return 0 if ok else 1
@@ -825,10 +1506,10 @@ def main(argv: list[str] | None = None) -> int:
     discover_p = sub.add_parser("discover")
     discover_p.add_argument("root")
 
-    plan_p = sub.add_parser("plan")
-    plan_p.add_argument("--mcp", required=True, choices=("yes", "no", "unknown"))
-    plan_p.add_argument("--cli", required=True, choices=("yes", "no", "unknown"))
-    plan_p.add_argument("--indexed", required=True, choices=("yes", "no", "unknown"))
+    vplan_p = sub.add_parser("verify-plan")
+    vplan_p.add_argument("root")
+    vplan_p.add_argument("--spec-dir", default="docs/agent-spec")
+    vplan_p.add_argument("--draft", action="extend", nargs="+", default=[])
 
     block_p = sub.add_parser("apply-block")
     block_p.add_argument("file")
@@ -846,8 +1527,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.cmd == "discover":
         return _emit(discover(Path(args.root)), True)
-    if args.cmd == "plan":
-        return _emit(retrieval_plan(args.mcp, args.cli, args.indexed), True)
+    if args.cmd == "verify-plan":
+        drafts = [Path(d) for d in args.draft] if args.draft else None
+        return _emit(verify_plan(Path(args.root), args.spec_dir, drafts), True)
     if args.cmd == "apply-block":
         return _emit(apply_block(Path(args.file), args.index, args.create), True)
     if args.cmd == "preserve-human":

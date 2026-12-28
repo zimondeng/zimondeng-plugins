@@ -1,7 +1,7 @@
 {
   "name": "zimondeng-skills",
   "displayName": "Zimondeng Skills",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Engineering workflow skills for project specs extraction and multi-agent rules/skills auditing (setup-project-specs, agents-doctor).",
   "author": {
     "name": "zimondeng",
