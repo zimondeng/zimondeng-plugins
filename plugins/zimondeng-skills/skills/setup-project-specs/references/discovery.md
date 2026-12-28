@@ -1,6 +1,6 @@
 # Discovery
 
-Find what the repository already is. `discover` reads manifests and lists paths. It does not decide conventions, and it does not open secret files.
+Run the scanner before you search the codebase:
 
 ```bash
 python "<skill-dir>/scripts/spec_tools.py" discover <project-root>
@@ -23,9 +23,7 @@ Record:
 - test tool and lint tool, only when a config file names them
 - build and deploy files that exist
 
-Skip `node_modules`, `dist`, `build`, `target`, `vendor`, `.git`, virtualenvs, `.codegraph`, and paths whose first line says they are generated. A sample from those trees is not a project convention.
-
-Config, markdown, and lockfiles are not in the code index. Read them with the file tools.
+Skip `node_modules`, `dist`, `build`, `target`, `vendor`, `.git`, virtualenvs, and paths whose first line says they are generated. A sample from those trees is not a project convention.
 
 The scanner looks at the root, one child level, and a second level inside common container names. If the repo is deeper than that, say so and inspect the extra manifests you notice. Do not walk the whole tree to compensate.
 

@@ -6,6 +6,7 @@
 
 ### Changed
 
+- `zimondeng-skills` 升级至 `0.3.0`：优化 `setup-project-specs`，新增 `audit` / `update` 规范与代码冲突归因（`doc drift` / `code regression` / `ambiguous / needs user decision`）、`Verification:` 命令实跑校验机制与只读 `spec_tools.py verify-plan` 子命令，并移除云端/索引检索约定，统一改用离线 `rg` + `ast-grep`。
 - 将 Marketplace 名称由 `zimondeng-marketplace` 改为 `zimondeng-plugins`，作者/维护者统一更新为 `zimondeng`。
 - 扩展多 Agent 生态发现与安装支持：新增 Codex `.agents/plugins/marketplace.json` 与 `.codex-plugin/plugin.json`、Antigravity 根目录 `plugin.json`、Pi `package.json`（`pi.skills`）与 `skills.sh.json`，并补充 Grok、DSH、Hermes、`cc-switch` 安装指引。
 - 扩展 `scripts/validate-marketplace.mjs` 与 GitHub Actions CI，覆盖多端清单一致性校验和技能脚本单元测试。

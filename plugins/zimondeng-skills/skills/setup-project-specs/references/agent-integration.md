@@ -1,7 +1,5 @@
 # Agent integration
 
-The spec is useless if the next session never hears about it. The managed block is a pointer. It is not a copy of the rules. Sessions should open `docs/agent-spec/index.md` and then only the rows that match the files they are changing.
-
 ## Which file
 
 - If `CLAUDE.md` exists and `AGENTS.md` does not, edit `CLAUDE.md`.
@@ -9,7 +7,7 @@ The spec is useless if the next session never hears about it. The managed block 
 - If both exist, do not write both. Recommend the file for the agent you are running in: `CLAUDE.md` for Claude Code, `AGENTS.md` for Codex. If you cannot tell, recommend the file that already holds engineering guidance, and if both do, recommend `CLAUDE.md` and leave `AGENTS.md` alone. Ask once.
 - If neither exists, ask which one to create. Do not choose, and do not pass `--create` until they answer.
 
-Do not edit `CLAUDE.local.md`, cursor rules, or an unrelated section. Do not touch a `CODEGRAPH` marker block or an `Agent skills` block. Those belong to other tools.
+Do not edit `CLAUDE.local.md`, cursor rules, or an unrelated section. Do not touch other tools' managed marker blocks (such as `<!-- ...:START -->` ... `<!-- ...:END -->`) or an `Agent skills` block. Those belong to other tools.
 
 ## Write the block
 

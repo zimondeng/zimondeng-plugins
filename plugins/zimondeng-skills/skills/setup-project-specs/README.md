@@ -2,9 +2,9 @@
 
 从仓库里已经存在的文档和源码提取工程约定，写成按需加载的 Markdown 规范。它记录仓库实际怎么写，不记录框架通常怎么写。
 
-规范目录是 `docs/agent-spec/`。脚本只做发现、托管块合并和文件检查。约定是否成立由运行该技能的代理判断。
+规范目录是 `docs/agent-spec/`。脚本只做发现、校验计划生成（只读）、托管块合并和文件检查。约定是否成立与验证命令的实跑由运行该技能的代理完成。
 
-不修改业务源码，不安装工具，不初始化代码索引，不提交，不推送。
+不修改业务源码，不安装工具，不提交，不推送。
 
 ## 安装
 
@@ -30,60 +30,45 @@ Codex 使用同一份 `SKILL.md`。`agents/openai.yaml` 里 `allow_implicit_invo
 
 在要写规范的项目根目录里调用，不要对技能仓库自身调用。
 
-`init`（或「初始化」）阅读现有文档和源码，给出文件计划，确认后写入 `docs/agent-spec/`，并在已有的 `CLAUDE.md` 或 `AGENTS.md` 里插入一块指针。两边都有时只改一个，先问。两边都没有时先问要创建哪一个。
+`init`（或「初始化」）阅读现有文档和源码，起草规范前用 `verify-plan --draft` 校验 `Verification:` 命令，给出文件计划与校验结果，确认后写入 `docs/agent-spec/`，并在已有的 `CLAUDE.md` 或 `AGENTS.md` 里插入一块指针。两边都有时只改一个，先问。两边都没有时先问要创建哪一个。
 
-`update`（或「增量」）只重开本次 diff 影响到的规范。不整树覆盖。人工区域（`agent-spec:human`）以原文件为准。没有规范目录就停止，不偷偷做一次 init。全量刷新只有用户明确说「全量」或 full refresh 才做。
+`update`（或「增量」）只重开本次 diff 影响到的规范，并对规范与代码的不一致做冲突归因（`doc drift` / `code regression` / `ambiguous / needs user decision`），同时对新增或改动规则以及命令出处受 diff 影响的规则做增量 `Verification:` 命令校验。不整树覆盖。人工区域（`agent-spec:human`）以原文件为准。没有规范目录就停止，不偷偷做一次 init。全量刷新只有用户明确说「全量」或 full refresh 才做。
 
-`audit`（或「审计」）只读。报告分成已确认、可疑、证据不足。不改规范、不改指令文件、不改源码，也不重建索引。
+`audit`（或「审计」）只读。报告分成已确认、可疑、证据不足；对规范与代码冲突给出明确归因，并通过 `verify-plan` 与只读 `safe-check` 实跑校验 `Verification:` 命令（前后记录 `git status --porcelain`）。不改规范、不改指令文件、不改源码。
 
 确认之前不写文件。调用消息里已经同意推荐方案时，不再追问。
 
-## CodeGraph（可选）
+## 离线代码搜索（rg + ast-grep）
 
-没有 CodeGraph 时用 Glob、Grep、Read，技能可以完成。有的话，默认只使用已经连接的 `codegraph_explore`。不要运行 `codegraph init`、`index`、`sync`，也不要安装。
+禁止 `morph search` 及其他会把代码发到云端的搜索。本技能统一使用离线定位：`rg`、`ast-grep` 与本地读文件，细则见 [references/code-search.md](references/code-search.md)。
 
-`codegraph` 在 PATH 上、但项目没有 `.codegraph/` 时，脚本的计划是本地搜索，并建议用户自己决定要不要 init。索引未命中不代表文件不存在。
+## Verification 命令校验
 
-CLI 的遥测默认开启。本地有 `.codegraph/` 不等于没有数据离开本机。第一次调用 CLI 之前告诉用户：`codegraph telemetry` 查看，`codegraph telemetry off` 关闭。技能本身不改这个开关。优先用已经连上的 MCP。
+`scripts/spec_tools.py verify-plan` 是只读子命令，负责从已有规范或 `--draft` 草稿中提取 `Verification:` 命令、做空白规范化去重、检查仓库出处（`package.json`、`Makefile`、`pyproject.toml`、`pom.xml`/Gradle、CI workflows、仓库脚本）与风险分级（`safe-check` / `writes` / `deploy-network` / `long-running` / `unknown`），并拦截管道、串联和命令替换。
 
-返回里若出现 `may be stale`、`CodeGraph auto-sync is DISABLED` 或 `CodeGraph auto-sync is RECOVERING`，被点名的文件改从磁盘读，不要把图里的旧文本当证据。
+实际执行留在代理侧，规则见 [references/verification.md](references/verification.md)：默认仅自动实跑 `safe-check` 只读命令，其余风险类别跳过并列出；`init`/`update` 中 `command-broken` 或 `not-in-repo` 会改写为 `not specified` 并在摘要说明，`code-failing` 保留命令并注明当前代码未通过。
 
 ## 测试
 
-在技能目录执行：
+在技能目录或仓库根目录执行：
 
-```text
-python tests/test_spec_tools.py
+```bash
+python3 plugins/zimondeng-skills/skills/setup-project-specs/tests/test_spec_tools.py
+# 或使用 unittest discovery
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s plugins/zimondeng-skills/skills/setup-project-specs/tests
 ```
 
-2026-10-14：原有测试覆盖发现（含密钥文件名但不读内容、`packages` 目录不是 monorepo、单个 Gradle `include` 不是 monorepo）、检索计划（MCP、CLI、未索引、未安装，且计划里永远没有 install/init/index/sync）、托管块幂等与 CRLF、人工区域不被草稿改写、只读检查、两个夹具里重复代码形态还在。`tests/test_spec_tools.py` 另外覆盖 `PROJECT-SPECS`、CodeGraph 和 Agent skills 外部维护区块不会被当作指令证据。
-
-## 夹具运行
-
-2026-10-14，检索计划固定为 native（没有 CodeGraph）。副本在 `setup-project-specs-workspace/fixture-init/`，不在 `tests/fixtures/` 里。
-
-Init：Java/Vue 写入 `index.md`、`backend.md`、`frontend.md`、`testing.md`，并在 `CLAUDE.md` 插入一块指针。FastAPI 写入 `index.md`、`architecture.md`、`conventions.md`、`testing.md`，并在 `AGENTS.md` 插入一块指针。两边 `check` 都是退出码 0、`issues` 为空。业务源码与 `tests/fixtures` 的哈希一致。规范里没有密钥、没有 `System.exit`、没有把 `node_modules` 当证据。FastAPI 规范没有 Vue 文件，也没有数据库文档。`CONTRIBUTING.md` 和控制器代码的冲突写在索引的优先级里，没有写成 `conflicts.md`。
-
-已有规范上再执行 `apply-block`：`changed` 为 false，文件时间戳不变，指针仍是一块。
-
-增量更新：只改了 FastAPI 副本的 `app/routers/items.py` 404 文案。规则仍然成立，四份规范都没改。人工句子 `Do not rename the app package.` 还在。`check` 退出码 0。
-
-只读审计：Java/Vue 副本在审计后业务文件哈希不变，没有新增报告文件。`check` 退出码 0。审计确认了三件事：`frontend.md` 规则 2 只有两个样本却标了 High；`backend.md` 规则 3 把一个异常处理器加上它捕获的异常类型写成了规则；`CONTRIBUTING.md` 与三个现任控制器冲突，且没有被收成代码那边的假规则。审计没有改这些文件。
-
-这次 init 没有把 `CLAUDE.md` 的许可证头、Maven 约定和 `.editorconfig` 的 Java 缩进写成 Explicit 规则。`extraction.md` 已补上：文档和编辑器配置即使现有代码没跟上，也仍然是 Explicit。同一处也写明两个样本是 Medium，一个机制不能当规则。这次补丁没有再跑一遍 init。
-
-## 消融
-
-未测量。不要引用任何速度或 token 数字。
-
-可复现步骤：把同一个夹具复制两份。A 组把检索计划固定为 native（不调用 CodeGraph）。B 组使用已经建好的索引，只读 `codegraph_explore` 或 CLI 的只读子命令。两边都跑 init。记录墙上时间、工具调用次数、宿主给出的 token、`spec_tools.py check` 是否通过、证据路径是否真实、重复模式有没有被漏掉。首次建索引的成本单独记，不和复用索引混在一起。更快不等于规范更好。
+单元测试覆盖：
+- `_instruction_lines`：`PROJECT-SPECS`、外部工具托管区块及 `Agent skills` 区块不被当作指令证据。
+- `verify-plan`：行内/代码块 `Verification:` 提取与 `not specified`、跨规则去重与反引、`--draft` 草稿校验、风险分级（`safe-check` / `writes` / `deploy-network` / `long-running` / `unknown`）、仓库出处识别与 `not-in-repo`、shell 元字符/串联/命令替换拦截、严格只读保证。
+- `discover`、`apply-block`、`preserve-human`、`check` 回归测试。
 
 ## 已知限制
 
 - `discover` 只看根目录、下一层，以及 `apps`、`packages`、`services` 这类容器目录里的再下一层。更深的清单要另外点名。
-- 脚本不判断一条规则对不对，只检查空文件、占位符、断开的路径和重复的托管块。
+- `check` 不判断一条规则对不对，只检查空文件、占位符、断开的路径、引用完整性和重复的托管块。
+- 反射、Spring 运行时注入、动态 `import()` 无法靠离线静态搜索覆盖全量，审计与提取结论需明确标出。
+- `.vue` 文件不要默认能被 `ast-grep` 整文件解析；模板与事件名用 `rg`，`<script>` 块确认能解析后再用 `ast-grep`。
 - 一条样本只算观察，不算项目级规则。小仓库的规范会短。
 - 不创建空的 `database.md`、`proposals.md`、`conflicts.md`。没有数据库、没有建议、没有需要记录的冲突，这些文件就不存在。
 - 不把 `node_modules`、`target`、`generated` 里的文件当成约定来源。
-- Java 夹具的测试引用了 JUnit，但 `pom.xml` 没有把测试依赖写全。这是夹具，不是要修的项目。
-- 本仓库没有安装 CodeGraph，检索计划的分支用单元测试覆盖，没有对真实索引做查询。
