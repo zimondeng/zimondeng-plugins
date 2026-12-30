@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+### Added
+
+- `zimondeng-skills` 升级至 `0.4.0`：新增 `zimo-delegate` 技能，让 Codex、Claude Code、AGY、Grok 等本机智能体通过 `zimo` CLI 的 direct 模式把任务交给另一个本机 worker；默认只读，写任务只报告 worktree 路径与分支，不执行审批或合并。
+
 ### Changed
 
 - `zimondeng-skills` 升级至 `0.3.0`：优化 `setup-project-specs`，新增 `audit` / `update` 规范与代码冲突归因（`doc drift` / `code regression` / `ambiguous / needs user decision`）、`Verification:` 命令实跑校验机制与只读 `spec_tools.py verify-plan` 子命令，并移除云端/索引检索约定，统一改用离线 `rg` + `ast-grep`。

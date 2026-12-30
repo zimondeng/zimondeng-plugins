@@ -14,7 +14,7 @@ Marketplace 只做插件索引，每个 Plugin 独立安装、独立维护 SemVe
 
 | Plugin | Version | Skills | 适用范围 | Description |
 | --- | --- | --- | --- | --- |
-| `zimondeng-skills` | `0.2.0` | `setup-project-specs`, `agents-doctor` | 跨 Agent（Claude / Codex / AGY / Pi / DSH / Grok / Hermes / OpenCode） | 提取与审计项目工程规范；跨 Agent 全局规则体检、技能频率统计与安全归档清理。 |
+| `zimondeng-skills` | `0.4.0` | `setup-project-specs`, `agents-doctor`, `zimo-delegate` | 跨 Agent（Claude / Codex / AGY / Pi / DSH / Grok / Hermes / OpenCode） | 提取与审计项目工程规范；跨 Agent 全局规则体检、技能频率统计与安全归档清理；通过 zimo 把任务交给另一个本机智能体。 |
 | `windows-notify` | `0.2.1` | `claude-notify`（+ `Stop` / `Notification` hooks） | Claude Code（Windows） | Claude Code 完成或需要人工处理时发送 Windows 桌面通知。 |
 
 版本以各插件的 `plugin.json` 为准，不重复写在 `marketplace.json`。
@@ -35,6 +35,7 @@ claude plugin install windows-notify@zimondeng-plugins
 ```text
 /zimondeng-skills:setup-project-specs
 /zimondeng-skills:agents-doctor
+/zimondeng-skills:zimo-delegate
 /windows-notify:setup
 ```
 
@@ -61,7 +62,7 @@ codex plugin list
 
 ### 3. Antigravity (`agy`)
 
-将 `plugins/zimondeng-skills` 安装或链接到 `~/.gemini/config/plugins/zimondeng-skills`（包含标准根目录 `plugin.json` 与 `skills/`），即可自动发现 `setup-project-specs` 和 `agents-doctor`。
+将 `plugins/zimondeng-skills` 安装或链接到 `~/.gemini/config/plugins/zimondeng-skills`（包含标准根目录 `plugin.json` 与 `skills/`），即可自动发现 `setup-project-specs`、`agents-doctor` 和 `zimo-delegate`。
 
 ### 4. Pi (`pi-coding-agent`)
 
@@ -87,6 +88,7 @@ dsh plugin --profile <profile-name> add git+https://github.com/zimondeng/zimonde
 # 直接按需安装单个技能
 hermes skills install https://raw.githubusercontent.com/zimondeng/zimondeng-plugins/main/plugins/zimondeng-skills/skills/agents-doctor/SKILL.md --name agents-doctor
 hermes skills install https://raw.githubusercontent.com/zimondeng/zimondeng-plugins/main/plugins/zimondeng-skills/skills/setup-project-specs/SKILL.md --name setup-project-specs
+hermes skills install https://raw.githubusercontent.com/zimondeng/zimondeng-plugins/main/plugins/zimondeng-skills/skills/zimo-delegate/SKILL.md --name zimo-delegate
 ```
 
 ### 8. `npx skills` (`skills.sh`) & `cc-switch`
@@ -114,6 +116,10 @@ npx skills add zimondeng/zimondeng-plugins --skill agents-doctor
 
 初始化、增量更新和审计项目级工程规范（位于 `plugins/zimondeng-skills/skills/setup-project-specs/`），只写入 `docs/agent-spec/**` 及约定的指令文件托管块，不修改业务源码。
 
+### `zimo-delegate`
+
+让当前智能体通过 `zimo` CLI 的 direct 模式（`zimo run --direct --workflow single`）把任务交给另一个本机 worker（agy / codex / claude / grok），位于 `plugins/zimondeng-skills/skills/zimo-delegate/`。默认只读；只有用户明确要求改代码时才派写任务，写任务在 worktree 中进行，只报告 `worktreePath` 和分支 `zimo/<taskId>`。不执行 `zimo approve`、`zimo complete`、`zimo merge authorize`，审批与合并由用户决定。需要本机已安装 zimo（v0.2.0）和 Node ≥ 24。
+
 ## 目录结构
 
 ```text
@@ -131,6 +137,7 @@ plugins/
     skills/
       setup-project-specs/
       agents-doctor/
+      zimo-delegate/
   windows-notify/
     .claude-plugin/plugin.json
     hooks/hooks.json
