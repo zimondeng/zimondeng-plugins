@@ -2,4 +2,4 @@ interface:
   display_name: "Zimo Delegate"
   short_description: "Delegate a task to another local agent through zimo"
 policy:
-  allow_implicit_invocation: true
+  allow_implicit_invocation: false

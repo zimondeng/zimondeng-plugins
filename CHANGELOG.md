@@ -6,7 +6,7 @@
 
 ### Added
 
-- `zimondeng-skills` 升级至 `0.4.0`：新增 `zimo-delegate` 技能，让 Codex、Claude Code、AGY、Grok 等本机智能体通过 `zimo` CLI 的 direct 模式把任务交给另一个本机 worker；默认只读，写任务只报告 worktree 路径与分支，不执行审批或合并。
+- `zimondeng-skills` 升级至 `0.4.0`：新增 `zimo-delegate` 技能，让 Codex、Claude Code、AGY、Grok 等本机智能体通过 `zimo` CLI 的 direct 模式把任务交给另一个本机 worker；默认只读，写任务只报告 worktree 路径与分支，不执行审批或合并。该技能仅供用户手动调用（`disable-model-invocation: true`、`allow_implicit_invocation: false`），Claude Code 使用 `/zimondeng-skills:zimo-delegate`，Codex 使用 `/skills` 或 `$` 选择，AGY 使用 `/zimo-delegate`，Grok Build 在消息中明确指定 `zimo-delegate`（调用方式说明见 README）。
 
 ### Changed
 

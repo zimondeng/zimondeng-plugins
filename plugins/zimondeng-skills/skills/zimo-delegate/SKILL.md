@@ -1,14 +1,15 @@
 ---
 name: zimo-delegate
 description: >
-  当用户要求把一个任务交给另一个本机智能体（agy、codex、claude、grok）并通过 zimo
-  执行时使用，例如“用 zimo 让 grok 调研…”“交给 codex 改…”。通过 zimo CLI 的
-  direct 模式派发任务、取回结果；默认只读，只有用户明确要求改代码时才派写任务。
+  仅由用户手动调用，不会自动触发。通过 zimo CLI 的 direct 模式把一个任务交给另一个
+  本机智能体（agy、codex、claude、grok）并取回结果；默认只读，只有用户明确要求
+  改代码时才派写任务。
+disable-model-invocation: true
 ---
 
 # zimo-delegate
 
-让当前智能体通过 `zimo` CLI 调用 zimo-host，再由 zimo-host 把任务派给另一个本机 worker（agy / codex / claude / grok）。本技能只负责派发和汇报，不替用户做审批或合并。
+本技能仅在用户手动调用后执行，不会自动触发。让当前智能体通过 `zimo` CLI 调用 zimo-host，再由 zimo-host 把任务派给另一个本机 worker（agy / codex / claude / grok）。本技能只负责派发和汇报，不替用户做审批或合并。
 
 依据：`zimondeng/zimo` v0.2.0（`3df6461`）源码。本机没有实际运行过 zimo，命令行为**未验证**，以实际输出为准。参数和字段细节见 [references/cli-reference.md](references/cli-reference.md)，平台与环境注意事项见 [references/platform-notes.md](references/platform-notes.md)。
 

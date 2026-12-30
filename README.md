@@ -120,6 +120,13 @@ npx skills add zimondeng/zimondeng-plugins --skill agents-doctor
 
 让当前智能体通过 `zimo` CLI 的 direct 模式（`zimo run --direct --workflow single`）把任务交给另一个本机 worker（agy / codex / claude / grok），位于 `plugins/zimondeng-skills/skills/zimo-delegate/`。默认只读；只有用户明确要求改代码时才派写任务，写任务在 worktree 中进行，只报告 `worktreePath` 和分支 `zimo/<taskId>`。不执行 `zimo approve`、`zimo complete`、`zimo merge authorize`，审批与合并由用户决定。需要本机已安装 zimo（v0.2.0）和 Node ≥ 24。
 
+手动调用，与 `setup-project-specs`、`agents-doctor` 一致：`SKILL.md` 设置了 `disable-model-invocation: true`，`agents/openai.yaml` 设置了 `allow_implicit_invocation: false`，不会自动触发。
+
+- Claude Code：`/zimondeng-skills:zimo-delegate <目标 worker> <任务>`
+- Codex：输入 `/skills` 选择 `zimo-delegate`，或在消息中输入 `$` 选择并指定该技能。
+- Antigravity（`agy`）：输入 `/zimo-delegate`，后跟目标 worker 和任务。
+- Grok Build：在消息中明确要求使用 `zimo-delegate` 技能；该客户端的手动调用方式与是否会自动触发尚未实测。
+
 ## 目录结构
 
 ```text
