@@ -1,7 +1,7 @@
 {
   "name": "zimondeng-skills",
-  "version": "0.3.0",
-  "description": "Engineering workflow skills for project specs extraction and multi-agent rules/skills auditing (setup-project-specs, agents-doctor).",
+  "version": "0.4.0",
+  "description": "Engineering workflow skills for project specs extraction, multi-agent rules/skills auditing, and delegating tasks to other local agents through zimo (setup-project-specs, agents-doctor, zimo-delegate).",
   "author": {
     "name": "zimondeng"
   }

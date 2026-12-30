@@ -1,7 +1,7 @@
 {
   "name": "zimondeng-skills",
-  "version": "0.3.0",
-  "description": "Engineering workflow skills for project specs extraction and multi-agent rules/skills auditing (setup-project-specs, agents-doctor).",
+  "version": "0.4.0",
+  "description": "Engineering workflow skills for project specs extraction, multi-agent rules/skills auditing, and delegating tasks to other local agents through zimo (setup-project-specs, agents-doctor, zimo-delegate).",
   "author": {
     "name": "zimondeng",
     "url": "https://github.com/zimondeng"
@@ -20,7 +20,7 @@
   "interface": {
     "displayName": "Zimondeng Skills",
     "shortDescription": "Project specs and multi-agent environment doctor",
-    "longDescription": "Reusable engineering skills for extracting repository-specific conventions (setup-project-specs) and auditing, syncing, and safely archiving multi-agent rules and skills (agents-doctor).",
+    "longDescription": "Reusable engineering skills for extracting repository-specific conventions (setup-project-specs) and auditing, syncing, and safely archiving multi-agent rules and skills (agents-doctor), and delegating a task from the current agent to another local agent (agy, codex, claude, grok) through the zimo CLI (zimo-delegate).",
     "developerName": "zimondeng",
     "category": "Developer Tools",
     "capabilities": [
@@ -32,7 +32,7 @@
     "defaultPrompt": [
       "Use setup-project-specs to initialize or audit project engineering conventions.",
       "Use agents-doctor to audit and sync global AGENTS.md rules across installed coding agents.",
-      "Use agents-doctor to audit skill usage frequency and safely archive unused skills."
+      "Use zimo-delegate to hand a task to another local agent through zimo."
     ]
   }
 }
