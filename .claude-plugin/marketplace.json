@@ -9,7 +9,7 @@
     {
       "name": "zimondeng-skills",
       "source": "./plugins/zimondeng-skills",
-      "description": "Engineering workflow skills for project specs extraction, multi-agent rules/skills auditing, and delegating tasks to other local agents through zimo (setup-project-specs, agents-doctor, zimo-delegate)."
+      "description": "Engineering workflow skills for project specs extraction, multi-agent rules/skills auditing, delegating tasks to other local agents through zimo, and teaching expert terminology (setup-project-specs, agents-doctor, zimo-delegate, reframe)."
     },
     {
       "name": "windows-notify",

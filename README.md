@@ -14,7 +14,7 @@ Marketplace 只做插件索引，每个 Plugin 独立安装、独立维护 SemVe
 
 | Plugin | Version | Skills | 适用范围 | Description |
 | --- | --- | --- | --- | --- |
-| `zimondeng-skills` | `0.4.0` | `setup-project-specs`, `agents-doctor`, `zimo-delegate` | 跨 Agent（Claude / Codex / AGY / Pi / DSH / Grok / Hermes / OpenCode） | 提取与审计项目工程规范；跨 Agent 全局规则体检、技能频率统计与安全归档清理；通过 zimo 把任务交给另一个本机智能体。 |
+| `zimondeng-skills` | `0.5.0` | `setup-project-specs`, `agents-doctor`, `zimo-delegate`, `reframe` | 跨 Agent（Claude / Codex / AGY / Pi / DSH / Grok / Hermes / OpenCode） | 提取与审计项目工程规范；跨 Agent 全局规则体检、技能频率统计与安全归档清理；通过 zimo 把任务交给另一个本机智能体；讲解专业术语并改写描述。 |
 | `windows-notify` | `0.2.1` | `claude-notify`（+ `Stop` / `Notification` hooks） | Claude Code（Windows） | Claude Code 完成或需要人工处理时发送 Windows 桌面通知。 |
 
 版本以各插件的 `plugin.json` 为准，不重复写在 `marketplace.json`。
@@ -36,6 +36,7 @@ claude plugin install windows-notify@zimondeng-plugins
 /zimondeng-skills:setup-project-specs
 /zimondeng-skills:agents-doctor
 /zimondeng-skills:zimo-delegate
+/zimondeng-skills:reframe
 /windows-notify:setup
 ```
 
@@ -62,7 +63,7 @@ codex plugin list
 
 ### 3. Antigravity (`agy`)
 
-将 `plugins/zimondeng-skills` 安装或链接到 `~/.gemini/config/plugins/zimondeng-skills`（包含标准根目录 `plugin.json` 与 `skills/`），即可自动发现 `setup-project-specs`、`agents-doctor` 和 `zimo-delegate`。
+将 `plugins/zimondeng-skills` 安装或链接到 `~/.gemini/config/plugins/zimondeng-skills`（包含标准根目录 `plugin.json` 与 `skills/`），即可自动发现 `setup-project-specs`、`agents-doctor`、`zimo-delegate` 和 `reframe`。
 
 ### 4. Pi (`pi-coding-agent`)
 
@@ -127,6 +128,17 @@ npx skills add zimondeng/zimondeng-plugins --skill agents-doctor
 - Antigravity（`agy`）：输入 `/zimo-delegate`，后跟目标 worker 和任务。
 - Grok Build：在消息中明确要求使用 `zimo-delegate` 技能；该客户端的手动调用方式与是否会自动触发尚未实测。
 
+### `reframe`
+
+从 Cursor pstack 引入的技能（位于 `plugins/zimondeng-skills/skills/reframe/`，[原始来源](https://github.com/cursor/plugins/blob/main/pstack/skills/reframe/SKILL.md)，MIT 许可证见 [plugins/zimondeng-skills/skills/reframe/LICENSE](plugins/zimondeng-skills/skills/reframe/LICENSE)）：讲解用户正在构建的内容所对应的专业术语，借鉴相邻领域的措辞，再用这些术语改写描述。
+
+仅手动调用，不会自动触发：`SKILL.md` 设置了 `disable-model-invocation: true`，`agents/openai.yaml` 设置了 `allow_implicit_invocation: false`。
+
+- Claude Code：`/zimondeng-skills:reframe`
+- Codex：输入 `/skills` 选择 `reframe`，或在消息中输入 `$reframe`。
+- Antigravity（`agy`）：输入 `/reframe`。
+- Grok Build：在消息中明确要求使用 `reframe` 技能；该客户端的手动调用方式尚未实测。
+
 ## 目录结构
 
 ```text
@@ -145,6 +157,7 @@ plugins/
       setup-project-specs/
       agents-doctor/
       zimo-delegate/
+      reframe/
   windows-notify/
     .claude-plugin/plugin.json
     hooks/hooks.json

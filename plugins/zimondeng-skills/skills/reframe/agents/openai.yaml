@@ -1,0 +1,5 @@
+interface:
+  display_name: "Reframe"
+  short_description: "Teach and apply expert terms for what you are building"
+policy:
+  allow_implicit_invocation: false
