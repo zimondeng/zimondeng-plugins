@@ -1,7 +1,7 @@
 {
   "name": "zimondeng-skills",
-  "version": "0.4.0",
-  "description": "Engineering workflow skills for project specs extraction, multi-agent rules/skills auditing, and delegating tasks to other local agents through zimo (setup-project-specs, agents-doctor, zimo-delegate).",
+  "version": "0.5.0",
+  "description": "Engineering workflow skills for project specs extraction, multi-agent rules/skills auditing, delegating tasks to other local agents through zimo, and teaching expert terminology (setup-project-specs, agents-doctor, zimo-delegate, reframe).",
   "author": {
     "name": "zimondeng",
     "url": "https://github.com/zimondeng"
@@ -20,7 +20,7 @@
   "interface": {
     "displayName": "Zimondeng Skills",
     "shortDescription": "Project specs and multi-agent environment doctor",
-    "longDescription": "Reusable engineering skills for extracting repository-specific conventions (setup-project-specs) and auditing, syncing, and safely archiving multi-agent rules and skills (agents-doctor), and delegating a task from the current agent to another local agent (agy, codex, claude, grok) through the zimo CLI (zimo-delegate).",
+    "longDescription": "Reusable engineering skills for extracting repository-specific conventions (setup-project-specs) and auditing, syncing, and safely archiving multi-agent rules and skills (agents-doctor), and delegating a task from the current agent to another local agent (agy, codex, claude, grok) through the zimo CLI (zimo-delegate), as well as teaching expert terminology and rewriting descriptions with it (reframe).",
     "developerName": "zimondeng",
     "category": "Developer Tools",
     "capabilities": [
